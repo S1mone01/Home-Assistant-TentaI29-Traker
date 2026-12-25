@@ -120,7 +120,9 @@ class TendaLastCheckedSensor(CoordinatorEntity, SensorEntity):
         self._attr_unique_id = f"tenda_i29_last_checked_{entry_id}"
         self._attr_device_class = SensorDeviceClass.TIMESTAMP
         self._attr_icon = "mdi:clock-check-outline"
-        self._last_updated = None
+        self._last_updated = (
+            datetime.now(timezone.utc) if coordinator.last_update_success else None
+        )
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry_id)},
             "name": "Tenda i29 Router",
@@ -128,9 +130,17 @@ class TendaLastCheckedSensor(CoordinatorEntity, SensorEntity):
             "model": "i29",
         }
 
+    def _handle_coordinator_update(self):
+        if self.coordinator.last_update_success:
+            self._last_updated = datetime.now(timezone.utc)
+        super()._handle_coordinator_update()
+
+    @property
+    def available(self):
+        """Resta leggibile anche se l'AP non risponde."""
+        return True
+
     @property
     def native_value(self):
         """Ritorna il timestamp dell'ultimo aggiornamento riuscito."""
-        if self.coordinator.last_update_success:
-            self._last_updated = datetime.now(timezone.utc)
         return self._last_updated

@@ -56,62 +56,55 @@ class TendaI29Client:
             _LOGGER.error("Errore di connessione durante l'autenticazione: %s", err)
             self.cookies = None
 
-    def _api_post(self, payload, _retry=True):
-        """Esegue una richiesta POST all'API del Tenda i29."""
+    def _api_post(self, payload, expected_key, _retry=True):
+        """POST all'API. Se la sessione e' scaduta rifa' il login e riprova una volta."""
         if self.cookies is None:
             self.auth()
-
         if self.cookies is None:
             return None
 
-        headers = {"Content-Type": "application/json"}
-        rand_param = f"{random.random()}"
-
+        data = None
         try:
             response = requests.post(
-                f"http://{self.host}/goform/modules?{rand_param}",
-                headers=headers,
+                f"http://{self.host}/goform/modules?{random.random()}",
+                headers={"Content-Type": "application/json"},
                 json=payload,
                 cookies=self.cookies,
-                verify=False,
                 allow_redirects=False,
-                timeout=10
+                timeout=10,
             )
+            if response.status_code == 200:
+                data = response.json()
+        except ValueError:
+            _LOGGER.debug("Risposta non JSON dal Tenda i29")
+        except requests.exceptions.RequestException as err:
+            _LOGGER.debug("Errore nella richiesta al Tenda i29: %s", err)
 
-            if response.status_code != 200:
-                if _retry:
-                    _LOGGER.debug("Sessione scaduta, tento il ri-login...")
-                    self.cookies = None
-                    self.auth()
-                    return self._api_post(payload, _retry=False)
-                return None
+        # A sessione scaduta l'AP puo' rispondere 200 ma senza i dati richiesti
+        if isinstance(data, dict) and expected_key in data:
+            return data
 
-            return response.json()
-        except (requests.exceptions.RequestException, json.JSONDecodeError) as err:
-            _LOGGER.warning("Errore nella richiesta al Tenda i29: %s", err)
-            self.cookies = None
-            return None
+        self.cookies = None
+        if _retry:
+            return self._api_post(payload, expected_key, _retry=False)
+        return None
 
     def get_connected_devices(self):
-        """Recupera la lista dei dispositivi connessi con tutti i dettagli (2.4GHz e 5GHz)."""
+        """Dispositivi connessi (2.4 e 5GHz). None se l'AP non risponde."""
         devices = {}
-        
-        # 2.4GHz
-        json_24g = self._api_post({"wifiClientList": {}})
-        if json_24g and "wifiClientList" in json_24g:
-            self._parse_device_list(json_24g.get("wifiClientList", []), devices, "2.4GHz")
-        else:
-            _LOGGER.warning("Impossibile ottenere la lista dei dispositivi 2.4GHz.")
-            
-        # 5GHz
-        json_5g = self._api_post({"wifiClientList": {"radio": "5G", "ssidIndex": "0"}})
-        if json_5g and "wifiClientList" in json_5g:
-            self._parse_device_list(json_5g.get("wifiClientList", []), devices, "5GHz")
-        else:
-            _LOGGER.warning("Impossibile ottenere la lista dei dispositivi 5GHz.")
+        ok = False
+        for band, query in (
+            ("2.4GHz", {}),
+            ("5GHz", {"radio": "5G", "ssidIndex": "0"}),
+        ):
+            data = self._api_post({"wifiClientList": query}, "wifiClientList")
+            if data is None:
+                _LOGGER.debug("Lista dispositivi %s non disponibile", band)
+                continue
+            ok = True
+            self._parse_device_list(data["wifiClientList"], devices, band)
 
-        _LOGGER.debug("Trovati %s dispositivi connessi in totale", len(devices))
-        return devices
+        return devices if ok else None
 
     def _parse_device_list(self, client_list, devices, band):
         if not client_list:

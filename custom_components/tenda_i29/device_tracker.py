@@ -1,6 +1,6 @@
 import logging
 
-from homeassistant.components.device_tracker.config_entry import ScannerEntity, SourceType
+from homeassistant.components.device_tracker import ScannerEntity, SourceType
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -30,7 +30,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             async_add_entities(new_entities)
 
     # Ascolta gli aggiornamenti per trovare nuovi dispositivi
-    coordinator.async_add_listener(add_new_entities)
+    entry.async_on_unload(coordinator.async_add_listener(add_new_entities))
     
     # Aggiungi i dispositivi iniziali
     add_new_entities()
